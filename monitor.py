@@ -2,8 +2,6 @@ import asyncio
 import requests
 import time
 import os
-import threading
-from http.server import HTTPServer, BaseHTTPRequestHandler
 from bs4 import BeautifulSoup
 from playwright.async_api import async_playwright
 
@@ -16,27 +14,20 @@ last_live = False
 previous_status = None
 
 
-# ✅ 假網頁伺服器，防止 Render 休眠
-class KeepAlive(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"alive")
-    def log_message(self, format, *args):
-        pass  # 不印 log
-
-
-def start_server():
-    server = HTTPServer(("0.0.0.0", 8080), KeepAlive)
-    server.serve_forever()
-
-
 def send_discord(msg):
     try:
         requests.post(DISCORD_WEBHOOK, json={"content": msg}, timeout=10)
         print(f"[通知] {msg}")
     except Exception as e:
         print(f"[Discord 錯誤] {e}")
+
+
+def notify(msg):
+    print(f"[NOTIFY] {msg}")
+    if DISCORD_WEBHOOK:
+        send_discord(msg)
+    else:
+        print("⚠️ DISCORD_WEBHOOK 未設定！")
 
 
 def get_status():
@@ -69,6 +60,9 @@ async def main():
         browser = await p.chromium.launch(headless=True)
         page = await browser.new_page()
 
+        # 啟動時發送測試通知
+        notify("🤖 監控程式已啟動！")
+
         print("開始監控...")
 
         while True:
@@ -76,9 +70,9 @@ async def main():
                 is_live = await check_live(page)
 
                 if is_live and not last_live:
-                    send_discord("🔴 主播開播了！")
+                    notify("🔴 主播開播了！")
                 elif not is_live and last_live:
-                    send_discord("⭕ 主播已下線")
+                    notify("⭕ 主播已下線")
 
                 last_live = is_live
 
@@ -87,7 +81,7 @@ async def main():
                     print(f"[{time.strftime('%H:%M:%S')}] 狀態：{status}")
 
                     if previous_status == "一對一忙線中" and status != "一對一忙線中":
-                        send_discord(f"🔔 主播已從一對一忙線中離開！\n目前狀態：{status}")
+                        notify(f"🔔 主播已從一對一忙線中離開！\n目前狀態：{status}")
 
                     previous_status = status
 
@@ -101,8 +95,5 @@ async def main():
 
             await asyncio.sleep(CHECK_INTERVAL)
 
-
-# 啟動假伺服器（背景執行）
-threading.Thread(target=start_server, daemon=True).start()
 
 asyncio.run(main())
